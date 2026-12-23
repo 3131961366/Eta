@@ -1,0 +1,43 @@
+name: Eta Cloud Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build unsigned release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup build environment
+        uses: ./.github/actions/setup-build
+
+      - name: Build release APK (unsigned)
+        run: ./gradlew --no-daemon --no-configuration-cache "-Peta.buildMetadata=${GITHUB_SHA::7}" :app:assembleRelease
+
+      - name: Publish APK as release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          echo "APKs found: ${apks[*]}"
+          if [[ ${#apks[@]} -ne 1 ]]; then echo "::error::expected exactly 1 APK, got ${#apks[@]}"; exit 1; fi
+          tag="cloud-${GITHUB_RUN_ID}"
+          gh release create "$tag" "${apks[0]}" --repo "$GITHUB_REPOSITORY" --title "Eta cloud build ${GITHUB_SHA::7}" --notes "Unsigned release APK built by GitHub Actions from ${GITHUB_SHA}. Sign locally before installing."
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eta-unsigned-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 14
